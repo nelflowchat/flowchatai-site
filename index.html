@@ -1331,65 +1331,38 @@
   syncLiensCalendly();
   mqPetitEcran.addEventListener('change', syncLiensCalendly);
 
-  // ---- Agent Voiceflow, charge en differe ----
-  // 571 Ko transferes, 1,79 Mo a executer : charge d'emblee, il disputait la
-  // bande passante aux polices avant le premier affichage. Il attend
-  // desormais l'inactivite du navigateur, ou un clic. Sur clic, l'intention
-  // est retenue pour que la bulle s'ouvre des que le widget est pret.
-  var vfDemande = false, vfLance = false;
-
-  function ouvrirBulle(){
-    if (window.voiceflow && window.voiceflow.chat && window.voiceflow.chat.open) {
-      window.voiceflow.chat.open();
-      return true;
-    }
-    return false;
-  }
-
-  function chargerVoiceflow(){
-    if (vfLance) return;
-    vfLance = true;
+  // ---- Agent Lucy (serveur FlowChatAI), charge en differe ----
+  // Le widget attend l'inactivite du navigateur, ou un clic, pour ne pas
+  // disputer la bande passante aux polices avant le premier affichage.
+  // Sur clic, l'ouverture est retenue et faite des que le widget est pret.
+  var lucyLance = false;
+  function chargerLucy(){
+    if (lucyLance) return;
+    lucyLance = true;
     var s = document.createElement('script');
+    s.src = 'https://agents.flowchatai.co/widget.js';
+    s.setAttribute('data-agent', 'lucy');
     s.async = true;
-    s.type = 'text/javascript';
-    s.onload = function(){
-      window.voiceflow.chat.load({
-        verify: { projectID: '698a3a90edb54740de5b5cd5' },
-        url: 'https://general-runtime.voiceflow.com',
-        versionID: 'production',
-        voice: { url: 'https://runtime-api.voiceflow.com' },
-        // remonte le lanceur au-dessus de la barre d'outils mobile
-        assistant: { stylesheet: 'https://flowchatai.co/voiceflow-widget.css' }
-      });
-      if (vfDemande) {
-        // load() est asynchrone : on retente 6 secondes, puis on abandonne.
-        var essais = 0;
-        var t = setInterval(function(){
-          if (ouvrirBulle() || ++essais > 60) clearInterval(t);
-        }, 100);
-      }
-    };
-    s.src = 'https://cdn.voiceflow.com/widget-next/bundle.mjs';
     document.head.appendChild(s);
   }
 
   document.querySelectorAll('[data-open-agent]').forEach(function(btn){
     btn.addEventListener('click', function(){
-      vfDemande = true;
-      if (!ouvrirBulle()) chargerVoiceflow();
+      var api = window.FlowChatAI = window.FlowChatAI || { _open: {}, _ready: {} };
+      if (api.open) api.open('lucy'); else api._open.lucy = true;
+      chargerLucy();
     });
   });
 
   // Filet : si personne ne clique, on charge des que le navigateur souffle.
   if ('requestIdleCallback' in window) {
-    requestIdleCallback(chargerVoiceflow, { timeout: 6000 });
+    requestIdleCallback(chargerLucy, { timeout: 6000 });
   } else {
-    setTimeout(chargerVoiceflow, 3500);
+    setTimeout(chargerLucy, 3500);
   }
 })();
 </script>
 
-<!-- Voiceflow est charge en differe par le script ci-dessus. Le bloc
-     d'origine demarrait ses 571 Ko avant le premier affichage. -->
+<!-- L'agent Lucy est charge en differe par le script ci-dessus. -->
 </body>
 </html>
