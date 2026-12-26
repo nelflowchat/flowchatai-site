@@ -17,13 +17,10 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-<!-- Le widget pese environ 570 Ko et vit sur deux domaines tiers. Ouvrir les
-     connexions des le parsing du head fait gagner les allers-retours DNS, TCP
-     et TLS, soit plusieurs centaines de ms sur un 4G de salle bondee. -->
-<link rel="preconnect" href="https://cdn.voiceflow.com" crossorigin>
-<link rel="preconnect" href="https://general-runtime.voiceflow.com" crossorigin>
-<link rel="dns-prefetch" href="https://cdn.voiceflow.com">
-<link rel="dns-prefetch" href="https://general-runtime.voiceflow.com">
+<!-- Le widget vit sur agents.flowchatai.co (serveur FlowChatAI, meme VPS que
+     le site). Ouvrir la connexion des le parsing du head fait gagner les
+     allers-retours DNS, TCP et TLS sur un 4G de salle bondee. -->
+<link rel="preconnect" href="https://agents.flowchatai.co" crossorigin>
 
 <style>
   /* Memes fichiers que l'accueil, deja en cache pour qui a visite le site. */
@@ -115,101 +112,44 @@
 (function(){
   'use strict';
 
-  // Projet Voiceflow "Demo reseautage" : persona PME generique, tous secteurs.
-  // Distinct de l'agent du site (698a3a90edb54740de5b5cd5), dont la persona est
-  // centree sur l'immobilier et qui tombait a cote devant une salle BNI.
-  var PROJET = '6a9848aa9411e200c54bd154';
+  // Meme agent que /demo/ ("demo-reseautage"), en anglais : data-lang="en"
+  // affiche l'accueil anglais, et l'agent repond dans la langue du visiteur.
+  // Integre dans #agent, deja ouvert : la personne est debout dans une salle,
+  // elle ne cherchera pas de bulle. data-persist="none" : une conversation
+  // neuve a chaque scan, c'est tout l'effet recherche.
 
-  // Reprend la phrase imprimee au recto de la carte anglaise, pour que l'agent
-  // la reutilise mot pour mot.
-  // Le Good Morning 500 a lieu tous les jeudis sous ce nom : on le nomme. Sans la
-  // consigne explicite de le citer, l'agent l'ignorait (teste le 23 septembre).
-  var LANCEMENT = 'Hi Lucy. I just met Nelly at Beci\'s Good Morning 500 networking breakfast, which is held in English today, ' +
-    'and we said "let\'s keep in touch". Please talk to me in English only, and mention the Good Morning 500 by name when you greet me.';
-
-  var cible = document.getElementById('agent');
-  var etat  = document.getElementById('etat');
-
-  // Journal des erreurs reelles. Sans lui, tout echec du widget se traduisait
-  // par un ecran "Chargement" muet pendant 30 secondes, puis un message qui
-  // accusait le reseau meme quand le reseau n'y etait pour rien. On ne pouvait
-  // donc pas distinguer un projet non publie d'un wifi de salle sature.
-  var journal = [];
-  function noter(source, e){
-    var m = (e && (e.message || e.reason && (e.reason.message || e.reason) || e)) || 'inconnu';
-    journal.push(source + ' : ' + String(m).slice(0, 200));
-  }
-  window.addEventListener('error', function(e){ noter('erreur', e); });
-  window.addEventListener('unhandledrejection', function(e){ noter('promesse', e); });
+  var etat = document.getElementById('etat');
+  var fini = false;
 
   function echec(){
+    if (fini) return;
+    fini = true;
     etat.innerHTML = 'The agent is not loading.<br>' +
-      'Please email me instead at <a href="mailto:nel@flowchatai.co">nel@flowchatai.co</a>.' +
-      '<br><br><span style="font-size:12px;opacity:.75;word-break:break-word">' +
-      'Technical detail: ' + (journal.length ? journal.join(' · ') : 'no error reported, the widget never answered') +
-      '</span>';
+      'Please email me instead at <a href="mailto:nel@flowchatai.co">nel@flowchatai.co</a>.';
   }
+
+  window.addEventListener('flowchatai:ready', function(){
+    if (fini) return;
+    fini = true;
+    etat.remove();
+  });
+  window.addEventListener('flowchatai:error', echec);
+
+  // On patiente 30 s avant d'annoncer un echec : sur le 4G d'une salle
+  // bondee, annoncer trop tot est pire que faire attendre. Au bout de 8 s on
+  // rassure, un texte fige passe pour un plantage.
+  setTimeout(function(){ if (!fini) etat.textContent = 'Still loading, the connection is slow…'; }, 8000);
+  setTimeout(echec, 30000);
 
   var s = document.createElement('script');
   s.async = true;
-  s.type = 'text/javascript';
-  s.onload = function(){
-    try {
-      // Mode "embedded" et non la bulle flottante : en popup, open() est
-      // appele avant que le widget soit monte, il ne fait rien, et l'accroche
-      // Voiceflow vient recouvrir le pied de page. Integre, la conversation
-      // est simplement la, deja ouverte.
-      // load() renvoie une promesse dans widget-next. Sans ce .catch, un projet
-      // non publie ou un identifiant errone echouait sans rien afficher.
-      var chargement = window.voiceflow.chat.load({
-        verify: { projectID: PROJET },
-        url: 'https://general-runtime.voiceflow.com',
-        versionID: 'production',
-        voice: { url: 'https://runtime-api.voiceflow.com' },
-        autostart: true,
-        // L'agent demarre en francais par defaut (prompt : « Par defaut, demarre
-        // en francais »). Au lieu de l'evenement launch habituel, on ouvre la
-        // session par un message texte en anglais, que le widget n'affiche pas :
-        // l'agent detecte la langue et son tout premier message sort en anglais.
-        // Verifie le 23 septembre 2026 sur l'API publique : accueil et relance
-        // integralement en anglais, sans toucher au projet Voiceflow.
-        launch: { event: { type: 'text', payload: LANCEMENT } },
-        // Un identifiant neuf a chaque ouverture. Sans lui, Voiceflow reprend
-        // la session gardee dans le stockage local du navigateur : on retombe
-        // sur une conversation deja terminee ("Chat has ended"), ou pire, sur
-        // celle de l'ancien agent immo. Une demo doit repartir de zero a
-        // chaque scan, c'est tout l'effet recherche.
-        userID: 'demo-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10),
-        render: { mode: 'embedded', target: cible }
-      });
-      // Voiceflow rend le chat dans un SHADOW DOM attache a la cible, pas en
-      // enfants classiques. Compter cible.children reste donc a 1 pour
-      // toujours, et l'ancien test declenchait le message d'echec a chaque
-      // chargement, y compris quand tout marchait. On interroge le shadowRoot.
-      //
-      // Effet de bord utile : des qu'un shadowRoot existe sans <slot>, le
-      // navigateur cesse d'afficher les enfants classiques. Le message
-      // d'attente disparait donc tout seul, on le retire par proprete.
-      if (chargement && typeof chargement.catch === 'function') {
-        chargement.catch(function(e){ noter('load', e); echec(); });
-      }
-      var essais = 0;
-      var t = setInterval(function(){
-        if (cible.shadowRoot && cible.shadowRoot.childElementCount > 0) {
-          etat.remove(); clearInterval(t); return;
-        }
-        essais++;
-        // 570 Ko sur le 4G d'une salle bondee prennent du temps. On patiente
-        // 30 s avant d'annoncer un echec : annoncer trop tot est pire que
-        // faire attendre, la personne abandonne alors que ca arrivait.
-        // Au bout de 8 s on rassure quand meme, un texte fige passe pour un plantage.
-        if (essais === 80) { etat.textContent = 'Still loading, the connection is slow…'; }
-        else if (essais > 300) { clearInterval(t); echec(); }
-      }, 100);
-    } catch (e) { echec(); }
-  };
+  s.src = 'https://agents.flowchatai.co/widget.js';
+  s.setAttribute('data-agent', 'demo-reseautage');
+  s.setAttribute('data-mode', 'embedded');
+  s.setAttribute('data-target', '#agent');
+  s.setAttribute('data-persist', 'none');
+  s.setAttribute('data-lang', 'en');
   s.onerror = echec;
-  s.src = 'https://cdn.voiceflow.com/widget-next/bundle.mjs';
   document.head.appendChild(s);
 })();
 </script>
